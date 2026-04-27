@@ -1,0 +1,105 @@
+// PROJECT   : The Transistor-Based BCD Decoder
+// PURPOSE   : Output a 4-bit BCD value using manual input or automatic counting
+// COURSE    : TEJ3M
+// AUTHOR    : Tavish Bawa
+// DATE      : April 25, 2026
+// MCU       : ATmega328P
+// STATUS    : Working
+// REFERENCE : http://darcy.rsgc.on.ca/ACES/TEI3M/2526/ISPs.html#logs
+
+#include <avr/io.h>     // AVR input/output definitions
+#include <util/delay.h> // Delay functions
+
+// OUTPUTS (pins 2–5)
+#define OUT_A PD0  // Pin 2  (MSB, 8)
+#define OUT_B PD1  // Pin 3  (4)
+#define OUT_C PD2  // Pin 4  (2)
+#define OUT_D PD3  // Pin 5  (LSB, 1)
+
+// MANUAL INPUTS (pins 11–14)
+#define IN_A PD5   // Pin 11 (MSB, 8)
+#define IN_B PD6   // Pin 12 (4)
+#define IN_C PD7   // Pin 13 (2)
+#define IN_D PB0   // Pin 14 (LSB, 1)
+
+// CONTROL INPUTS
+#define MODE_SWITCH     PC5  // Pin 28 (AUTO = HIGH, MANUAL = LOW)
+#define DIR_PIN         PD4  // Pin 6  (HIGH = up, LOW = down)
+#define AUTO_RESET_PIN  PC0  // Pin 23 (active LOW)
+
+#define FIXED_DELAY 500      // Delay per count (ms)
+
+// Write a 4-bit BCD value to outputs (MSB-first)
+void write_bcd(uint8_t value) {
+  PORTD = (PORTD & ~((1<<OUT_A)|(1<<OUT_B)|(1<<OUT_C)|(1<<OUT_D))) |
+          ((value & 0x08 ? 1<<OUT_A : 0) |
+           (value & 0x04 ? 1<<OUT_B : 0) |
+           (value & 0x02 ? 1<<OUT_C : 0) |
+           (value & 0x01 ? 1<<OUT_D : 0));
+}
+
+// Setup I/O configuration
+void setup(void) {
+
+  DDRD |= (1<<OUT_A)|(1<<OUT_B)|(1<<OUT_C)|(1<<OUT_D);  // Set outputs
+
+  DDRD &= ~((1<<IN_A)|(1<<IN_B)|(1<<IN_C));             // Inputs
+  DDRB &= ~(1<<IN_D);
+
+  PORTD |= (1<<IN_A)|(1<<IN_B)|(1<<IN_C);               // Enable pull-ups
+  PORTB |= (1<<IN_D);
+
+  DDRC &= ~(1<<MODE_SWITCH);                            // Mode input
+  PORTC |= (1<<MODE_SWITCH);
+
+  DDRD &= ~(1<<DIR_PIN);                                // Direction input
+  PORTD |= (1<<DIR_PIN);
+
+  DDRC &= ~(1<<AUTO_RESET_PIN);                         // Reset input
+  PORTC |= (1<<AUTO_RESET_PIN);
+}
+
+// Main program loop
+int main(void) {
+
+  setup();
+
+  uint8_t counter = 0;  // Current count (0–9)
+
+  while (1) {
+
+    if (!(PINC & (1<<AUTO_RESET_PIN))) {  // Reset pressed (LOW)
+      counter = 0;
+      _delay_ms(50);                      // Debounce
+    }
+
+    if (PINC & (1<<MODE_SWITCH)) {        // AUTOMATIC MODE
+
+      write_bcd(counter);                 // Output current value
+      _delay_ms(FIXED_DELAY);
+
+      if (PIND & (1<<DIR_PIN)) {          // Count UP
+        counter++;
+        if (counter > 9) counter = 0;
+      } else {                            // Count DOWN
+        if (counter == 0)
+          counter = 9;
+        else
+          counter--;
+      }
+
+    } else {                              // MANUAL MODE
+
+      counter = 0;                        // Reset auto counter
+
+      uint8_t value =                    // Read inputs (MSB-first)
+        ((PIND & (1<<IN_A)) ? 0x08 : 0) |
+        ((PIND & (1<<IN_B)) ? 0x04 : 0) |
+        ((PIND & (1<<IN_C)) ? 0x02 : 0) |
+        ((PINB & (1<<IN_D)) ? 0x01 : 0);
+
+      write_bcd(value);                  // Output manual value
+      _delay_ms(20);                     // Debounce
+    }
+  }
+}
